@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Amstrad over the Clip" uniqueId="PT01" className="SW Pilot">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Pilot" type="DryWetEffect" uniqueTypeId="PT01" uniqueId="5882865986307" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Pilot" type="FFGLEffect" uniqueTypeId="PT01" uniqueId="3392886849322" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Type" T="FLOAT" default="0" value="3" storeChoices="0"/>
+        <ParamRange name="Baud" T="DOUBLE" default="0.5" value="0.75">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Ink" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamChoice name="Paper" T="FLOAT" default="7" value="7" storeChoices="0"/>
+        <ParamChoice name="Bright" T="FLOAT" default="1" value="1" storeChoices="0"/>
+        <ParamChoice name="Sync" T="FLOAT" default="0" value="1" storeChoices="0"/>
+        <ParamRange name="Error Rate" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <Param name="Message On" T="BOOL" default="1" value="1"/>
+        <Param name="Border On" T="BOOL" default="1" value="0"/>
+        <ParamRange name="Border Width" T="DOUBLE" default="0.3199999928474426" value="0.32">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Pilot Length" T="DOUBLE" default="0.1599999964237213" value="0.16">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Background" T="FLOAT" default="0" value="2" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="PT01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

@@ -54,6 +54,7 @@
 #include "Pilot.h"
 
 #include "Controls.h"
+#include "Diag.h"
 #include "Font.h"
 #include "Frame.h"
 #include "Loader.h"
@@ -72,6 +73,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -1231,9 +1233,122 @@ int runNames()
 	Check( sized, "no parameter name is over 16 characters" );
 	Check( unique, "every parameter name is unique -- --set and the sweep find them by name" );
 
+	// Arena keys a parameter by its name everywhere -- a saved composition,
+	// OSC, the REST API, its own preset files -- lowered and with the spaces
+	// taken out, so "Border On" and "BorderOn" would be one control there and
+	// the second unreachable. And an effect's control called "Opacity" lands on
+	// Arena's own Opacity, which every effect already has.
+	bool arenaUnique = true;
+	std::vector< std::string > addresses;
+	for( const std::string& name : names )
+	{
+		std::string address;
+		for( char c : name )
+			if( c != ' ' )
+				address += static_cast< char >( std::tolower( static_cast< unsigned char >( c ) ) );
+		if( address == "opacity" )
+		{
+			arenaUnique = false;
+			Say( "   '%s' collides with Arena's own Opacity\n", name.c_str() );
+		}
+		for( const std::string& seen : addresses )
+			if( seen == address )
+			{
+				arenaUnique = false;
+				Say( "   '%s' is the address '%s' twice in Arena\n", name.c_str(), address.c_str() );
+			}
+		addresses.push_back( address );
+	}
+	Check( arenaUnique, "every name is its own address in Arena (lowered, spaces out) and none is Opacity" );
+
 	Check( plugin.GetNumParams() == Pilot::PT_COUNT,
 	       "the host is told about all " + std::to_string( static_cast< int >( Pilot::PT_COUNT ) ) + " parameters" );
 
+	return g_failures;
+}
+
+//---------------------------------------------------------------------------
+/// --diag: the constructor does no disk work, and the log survives any path.
+//---------------------------------------------------------------------------
+/// Arena constructs every plugin at its startup scan, and Arena 7.29 builds the
+/// next instance on one thread while it tears the last one down on another:
+/// the SDK's prototype can be deleted under an instantiateGL whose constructor
+/// is slow (the fleet measured 11 ms being enough). So a constructor must take
+/// microseconds. v0.2.0's opened the log from the constructor, and opening the
+/// log ran `std::system( "mkdir -p '<folder>'" )` -- a shell, from inside the
+/// host, 5.5-7.6 ms of it on the M4 -- and a quote in the folder's path either
+/// broke the command (one quote: a syntax error on the host's stderr) or was
+/// eaten by it (two: `o'brien's logs` made `obriens logs`), and either way the
+/// log was never written.
+///
+/// So: the log folder is pointed at a fresh one with a quote and a space in
+/// its path, the first Pilot of the process is constructed and timed, the
+/// folder must still not exist, and a line logged afterwards must land in it.
+/// It must be the first thing in its process to touch the log, so verify.sh
+/// runs it on its own.
+int runDiag()
+{
+	Say( "diag: the constructor takes microseconds, and the log goes wherever it is pointed\n\n" );
+
+	namespace fs = std::filesystem;
+
+	Check( pilot::diag::logPath().empty(), "nothing in this process has opened the log yet (run --diag on its own)" );
+
+	const char* tmp = std::getenv( "TMPDIR" );
+	std::string pattern = std::string( tmp && *tmp ? tmp : "/tmp" ) + "/pttest-diag-XXXXXX";
+	std::vector< char > buffer( pattern.begin(), pattern.end() );
+	buffer.push_back( '\0' );
+	if( mkdtemp( buffer.data() ) == nullptr )
+	{
+		Check( false, "could not make a scratch folder for the log" );
+		return g_failures;
+	}
+	const fs::path scratch( buffer.data() );
+	const fs::path folder = scratch / "o'brien's logs" / "pilot";
+	setenv( "NESOLUME_LOG_DIR", folder.c_str(), 1 );
+
+	using Clock = std::chrono::steady_clock;
+	auto micros = []( Clock::time_point a, Clock::time_point b ) {
+		return std::chrono::duration< double, std::micro >( b - a ).count();
+	};
+
+	const Clock::time_point t0 = Clock::now();
+	Pilot* first               = new Pilot;
+	const double firstMicros   = micros( t0, Clock::now() );
+	delete first;
+
+	double worstMicros = 0.0;
+	for( int k = 0; k < 200; ++k )
+	{
+		const Clock::time_point a = Clock::now();
+		Pilot* p                  = new Pilot;
+		worstMicros               = std::max( worstMicros, micros( a, Clock::now() ) );
+		delete p;
+	}
+
+	// A millisecond is the bound: forty times what the first construction
+	// costs on the M4 (10-25 us), and a fifth of what v0.2.0's took there
+	// (5.5-7.1 ms), which was one fork and exec of /bin/sh.
+	Check( firstMicros < 1000.0, "the first construction in the process takes " + F( firstMicros, 0 ) + " us (< 1000)" );
+	Check( worstMicros < 1000.0, "the next 200 take at most " + F( worstMicros, 0 ) + " us each (< 1000)" );
+	Check( !fs::exists( folder ), "constructing the plugin made no folder: the constructor touches no disk" );
+
+	pilot::diag::info( "pttest --diag: a line through a quoted path" );
+	const std::string logged = pilot::diag::logPath();
+	std::string contents;
+	{
+		std::ifstream in( logged );
+		std::stringstream s;
+		s << in.rdbuf();
+		contents = s.str();
+	}
+	Check( logged.rfind( folder.string(), 0 ) == 0, "the log is in the folder it was pointed at: " + logged );
+	Check( contents.find( "plugin loaded build=" ) != std::string::npos
+	           && contents.find( "a line through a quoted path" ) != std::string::npos,
+	       "the first line logged opened it -- the build line first, then the line -- through a quote and a space" );
+
+	std::error_code ignored;
+	fs::remove_all( scratch, ignored );
 	return g_failures;
 }
 
@@ -1715,6 +1830,384 @@ int runPixels()
 	pixelsAt( 1920, 1080 );
 	pixelsAt( 640, 480 );
 
+	CGLSetCurrentContext( nullptr );
+	CGLDestroyContext( context );
+	return g_failures;
+}
+
+//---------------------------------------------------------------------------
+/// --glstate: the host's GL state, handed back as it was found.
+//---------------------------------------------------------------------------
+/// A plugin draws in the host's context, between the host's own draws, so
+/// whatever it changes and leaves changed is the host's problem next. The
+/// SDK's Scoped* helpers set a binding to 0 on the way out rather than putting
+/// back what was there, and v0.2.0 also left GL_UNPACK_ALIGNMENT at 1 after
+/// InitGL (the message texture's upload) and the clear colour at 0 after the
+/// frame that allocates its buffers.
+///
+/// So the host's state is set to something no plugin would choose -- its own
+/// framebuffer, program, vertex array and array buffer; textures of its own
+/// on units 0-3 and 5 with unit 5 active; blending on with its own function;
+/// depth test, scissor (to a quarter of the frame) and face culling on; an odd
+/// clear colour and pack and unpack alignment -- and every item is read back
+/// after InitGL, after the first frame (which allocates) and after a second.
+/// The picture drawn under that state must also be the picture a clean state
+/// gets: blending on would mix the passes into the buffers' old contents, the
+/// scissor would clip them, and the SDK's quad winds clockwise, so culling
+/// back faces draws nothing at all.
+namespace glstate
+{
+constexpr int kUnits = 6;
+
+struct State
+{
+	GLint drawFbo = 0, readFbo = 0, program = 0, vao = 0, arrayBuffer = 0, active = 0;
+	GLint units[ kUnits ] = {};
+	GLint unpack = 0, pack = 0;
+	GLint viewport[ 4 ] = {};
+	GLint blendFunc[ 4 ] = {};
+	GLfloat clear[ 4 ] = {};
+	bool blend = false, depth = false, scissor = false, cull = false;
+
+	static State Read()
+	{
+		State s;
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &s.drawFbo );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &s.readFbo );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &s.program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &s.vao );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &s.arrayBuffer );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &s.active );
+		for( int u = 0; u < kUnits; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.units[ u ] );
+		}
+		glActiveTexture( static_cast< GLenum >( s.active ) );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &s.unpack );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &s.pack );
+		glGetIntegerv( GL_VIEWPORT, s.viewport );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &s.blendFunc[ 0 ] );
+		glGetIntegerv( GL_BLEND_DST_RGB, &s.blendFunc[ 1 ] );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &s.blendFunc[ 2 ] );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &s.blendFunc[ 3 ] );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, s.clear );
+		s.blend   = glIsEnabled( GL_BLEND ) == GL_TRUE;
+		s.depth   = glIsEnabled( GL_DEPTH_TEST ) == GL_TRUE;
+		s.scissor = glIsEnabled( GL_SCISSOR_TEST ) == GL_TRUE;
+		s.cull    = glIsEnabled( GL_CULL_FACE ) == GL_TRUE;
+		return s;
+	}
+};
+
+constexpr int kItems = 15 + kUnits;
+
+/// The items that differ, by name, and how many.
+int Changed( const State& a, const State& b, std::string& what )
+{
+	int n     = 0;
+	auto item = [ & ]( bool same, const std::string& name ) {
+		if( !same )
+		{
+			++n;
+			what += " " + name;
+		}
+	};
+	item( a.drawFbo == b.drawFbo, "draw-framebuffer" );
+	item( a.readFbo == b.readFbo, "read-framebuffer" );
+	item( a.program == b.program, "program" );
+	item( a.vao == b.vao, "vertex-array" );
+	item( a.arrayBuffer == b.arrayBuffer, "array-buffer" );
+	item( a.active == b.active, "active-unit" );
+	for( int u = 0; u < kUnits; ++u )
+		item( a.units[ u ] == b.units[ u ], "unit-" + std::to_string( u ) + "-texture" );
+	item( a.unpack == b.unpack, "unpack-alignment(" + std::to_string( b.unpack ) + ")" );
+	item( a.pack == b.pack, "pack-alignment" );
+	item( std::equal( a.viewport, a.viewport + 4, b.viewport ), "viewport" );
+	item( std::equal( a.blendFunc, a.blendFunc + 4, b.blendFunc ), "blend-function" );
+	item( std::equal( a.clear, a.clear + 4, b.clear ), "clear-colour" );
+	item( a.blend == b.blend, "blending" );
+	item( a.depth == b.depth, "depth-test" );
+	item( a.scissor == b.scissor, "scissor" );
+	item( a.cull == b.cull, "face-culling" );
+	return n;
+}
+
+GLuint HostProgram()
+{
+	const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0, 0.0, 0.0, 1.0 ); }\n";
+	const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+	auto stage     = []( GLenum type, const char* src ) {
+		GLuint s = glCreateShader( type );
+		glShaderSource( s, 1, &src, nullptr );
+		glCompileShader( s );
+		return s;
+	};
+	const GLuint v = stage( GL_VERTEX_SHADER, vs );
+	const GLuint f = stage( GL_FRAGMENT_SHADER, fs );
+	GLuint p       = glCreateProgram();
+	glAttachShader( p, v );
+	glAttachShader( p, f );
+	glLinkProgram( p );
+	glDeleteShader( v );
+	glDeleteShader( f );
+	GLint linked = 0;
+	glGetProgramiv( p, GL_LINK_STATUS, &linked );
+	return linked ? p : 0;
+}
+} // namespace glstate
+
+int runGlState()
+{
+	std::printf( "glstate: the host's GL state, handed back as it was found\n\n" );
+
+	CGLContextObj context = createContext();
+	if( context == nullptr )
+	{
+		std::printf( "   FAIL  could not create an OpenGL 4.1 core context\n" );
+		return ++g_failures;
+	}
+	std::printf( "  GL %s / %s\n\n", glGetString( GL_VERSION ), glGetString( GL_RENDERER ) );
+
+	const int w = 320, h = 180;
+	const double seconds = 1.25;
+	Target t;
+	if( !t.Create( w, h ) )
+	{
+		Check( false, "could not create a target" );
+		return g_failures;
+	}
+	const GLuint input = makeInput( buildCard( w, h ), w, h );
+
+	// The host's own objects.
+	GLuint hostTextures[ glstate::kUnits ] = {};
+	glGenTextures( glstate::kUnits, hostTextures );
+	for( GLuint id : hostTextures )
+	{
+		const unsigned char texel[ 4 ] = { 9, 9, 9, 9 };
+		glBindTexture( GL_TEXTURE_2D, id );
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texel );
+	}
+	glBindTexture( GL_TEXTURE_2D, 0 );
+	GLuint hostVao = 0, hostBuffer = 0;
+	glGenVertexArrays( 1, &hostVao );
+	glGenBuffers( 1, &hostBuffer );
+	glBindBuffer( GL_ARRAY_BUFFER, hostBuffer );
+	glBufferData( GL_ARRAY_BUFFER, 64, nullptr, GL_STATIC_DRAW );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	const GLuint hostProgram = glstate::HostProgram();
+	Check( hostProgram != 0, "the host's own program links" );
+
+	auto hostState = [ & ]() {
+		glBindFramebuffer( GL_FRAMEBUFFER, t.fbo );
+		glViewport( 0, 0, w, h );
+		for( int u = 0; u < glstate::kUnits; ++u )
+		{
+			if( u == 4 )
+				continue;//one unit left empty, as a host's would be
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, hostTextures[ u ] );
+		}
+		glActiveTexture( GL_TEXTURE5 );
+		glUseProgram( hostProgram );
+		glBindVertexArray( hostVao );
+		glBindBuffer( GL_ARRAY_BUFFER, hostBuffer );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO );
+		glEnable( GL_DEPTH_TEST );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( 0, 0, w / 2, h / 2 );
+		glEnable( GL_CULL_FACE );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 8 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+	};
+	auto cleanState = [ & ]() {
+		for( int u = glstate::kUnits - 1; u >= 0; --u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glDisable( GL_BLEND );
+		glBlendFunc( GL_ONE, GL_ZERO );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_SCISSOR_TEST );
+		glDisable( GL_CULL_FACE );
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+	};
+
+	FFGLTextureStruct in = {};
+	in.Width = in.HardwareWidth = static_cast< FFUInt32 >( w );
+	in.Height = in.HardwareHeight = static_cast< FFUInt32 >( h );
+	in.Handle                     = input;
+	FFGLTextureStruct* inputs[ 1 ] = { &in };
+	ProcessOpenGLStruct gl         = {};
+	gl.numInputTextures            = 1;
+	gl.inputTextures               = inputs;
+	gl.HostFBO                     = t.fbo;
+
+	Image underHost;
+	{
+		Pilot plugin;
+		plugin.ForceSecondsClock();
+		FFGLViewportStruct vp = { 0, 0, static_cast< FFUInt32 >( w ), static_cast< FFUInt32 >( h ) };
+
+		std::string what;
+		hostState();
+		const glstate::State beforeInit = glstate::State::Read();
+		const bool initOk               = plugin.InitGL( &vp ) == FF_SUCCESS;
+		Check( initOk, "InitGL succeeds under the host's state" );
+		const int initChanged = glstate::Changed( beforeInit, glstate::State::Read(), what );
+		Check( initChanged == 0, "InitGL: " + std::to_string( glstate::kItems ) + " items as the host left them (changed:"
+		                             + ( what.empty() ? std::string( " none" ) : what ) + ")" );
+
+		for( const char* phase : { "the first frame, which allocates", "a second frame" } )
+		{
+			// The target cleared to something the plugin must cover, under a
+			// clean state so the scissor does not leave part of it uncleared.
+			cleanState();
+			glBindFramebuffer( GL_FRAMEBUFFER, t.fbo );
+			glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+			glClear( GL_COLOR_BUFFER_BIT );
+			hostState();
+
+			what.clear();
+			const glstate::State before = glstate::State::Read();
+			plugin.SetBeatInfo( 120.0f, 0.0f );
+			plugin.SetTime( seconds );
+			const bool drew   = plugin.ProcessOpenGL( &gl ) == FF_SUCCESS;
+			const int changed = glstate::Changed( before, glstate::State::Read(), what );
+			Check( drew && changed == 0, std::string( phase ) + ": " + std::to_string( glstate::kItems )
+			                                 + " items as the host left them (changed:"
+			                                 + ( what.empty() ? std::string( " none" ) : what ) + ")" );
+		}
+
+		cleanState();
+		underHost = readBack( t );
+		Check( glGetError() == GL_NO_ERROR, "no GL error under the host's state" );
+		plugin.DeInitGL();
+	}
+
+	Image clean;
+	{
+		Instance i( w, h );
+		clean = render( i, t, input, w, h, seconds );
+	}
+	size_t differ = 0;
+	for( size_t k = 0; k < clean.px.size(); ++k )
+		if( clean.px[ k ] != underHost.px[ k ] )
+			++differ;
+	Check( differ == 0, "the frame drawn under the host's state is the frame a clean state gets (" + std::to_string( differ )
+	                        + " of " + std::to_string( clean.px.size() ) + " bytes differ)" );
+
+	glDeleteTextures( glstate::kUnits, hostTextures );
+	glDeleteVertexArrays( 1, &hostVao );
+	glDeleteBuffers( 1, &hostBuffer );
+	if( hostProgram != 0 )
+		glDeleteProgram( hostProgram );
+	glDeleteTextures( 1, &input );
+	t.Destroy();
+	CGLSetCurrentContext( nullptr );
+	CGLDestroyContext( context );
+	return g_failures;
+}
+
+//---------------------------------------------------------------------------
+/// --alpha: what the effect does with a clip that is not opaque.
+//---------------------------------------------------------------------------
+/// Resolume hands an effect premultiplied colour and reads its output the same
+/// way, and every one of its demo clips carries alpha. The Spectrum screen is
+/// a television picture, so at Mix 1 it is opaque everywhere -- the border, the
+/// addresses that have not arrived under each Background, and the ones that
+/// have -- whatever the clip's alpha (an effect that passed the clip's alpha
+/// through would cut the screen to the clip's silhouette, which is the fleet's
+/// toner and repousse lesson). Between Mix 0 and 1 the output must still be
+/// valid premultiplied colour, no channel above its alpha; and at Mix 0 it is
+/// the clip back, alpha and all.
+int runAlpha()
+{
+	std::printf( "alpha: a clip that is not opaque\n\n" );
+
+	CGLContextObj context = createContext();
+	if( context == nullptr )
+	{
+		std::printf( "   FAIL  could not create an OpenGL 4.1 core context\n" );
+		return ++g_failures;
+	}
+
+	const int w = 640, h = 360;
+	Target t;
+	if( !t.Create( w, h ) )
+	{
+		Check( false, "could not create a target" );
+		return g_failures;
+	}
+
+	// Nothing at all, and the card at half alpha, premultiplied.
+	const std::vector< unsigned char > nothing( static_cast< size_t >( w ) * h * 4, 0 );
+	std::vector< unsigned char > half = buildCard( w, h );
+	for( size_t k = 0; k < half.size(); k += 4 )
+	{
+		for( int c = 0; c < 3; ++c )
+			half[ k + c ] = static_cast< unsigned char >( ( half[ k + c ] * 128 + 127 ) / 255 );
+		half[ k + 3 ] = 128;
+	}
+	const GLuint nothingInput = makeInput( nothing, w, h );
+	const GLuint halfInput    = makeInput( half, w, h );
+
+	const char* backgrounds[] = { "Paper", "Black", "Clip" };
+	for( int bg = 0; bg < 3; ++bg )
+	{
+		for( float progress : { 0.05f, 0.45f, 1.0f } )
+		{
+			Instance i( w, h );
+			i.quiet();
+			i.set( Pilot::PT_BACKGROUND, static_cast< float >( bg ) );
+			i.set( Pilot::PT_PROGRESS, progress );
+			const Image img = render( i, t, nothingInput, w, h, 0.5 );
+			int notOpaque   = 0;
+			for( size_t k = 3; k < img.px.size(); k += 4 )
+				if( img.px[ k ] != 255 )
+					++notOpaque;
+			Check( notOpaque == 0, std::string( "Mix 1 over a clear clip, Background " ) + backgrounds[ bg ] + ", Progress "
+			                           + F( progress, 2 ) + ": every pixel opaque (" + std::to_string( notOpaque ) + " not)" );
+		}
+
+		Instance i( w, h );
+		i.quiet();
+		i.set( Pilot::PT_BACKGROUND, static_cast< float >( bg ) );
+		i.set( Pilot::PT_MIX, 0.5f );
+		const Image img = render( i, t, halfInput, w, h, 0.5 );
+		int over        = 0;
+		for( size_t k = 0; k < img.px.size(); k += 4 )
+			if( std::max( { img.px[ k ], img.px[ k + 1 ], img.px[ k + 2 ] } ) > img.px[ k + 3 ] )
+				++over;
+		Check( over == 0, std::string( "Mix 0.5 over a half-alpha clip, Background " ) + backgrounds[ bg ]
+		                      + ": valid premultiplied colour, no channel above alpha (" + std::to_string( over ) + " over)" );
+	}
+
+	{
+		Instance i( w, h );
+		i.set( Pilot::PT_MIX, 0.0f );
+		const Image img = render( i, t, halfInput, w, h, 0.5 );
+		int differ      = 0;
+		for( int y = 0; y < h; ++y )
+			for( int x = 0; x < w; ++x )
+				if( std::memcmp( img.at( x, y ), half.data() + ( static_cast< size_t >( h - 1 - y ) * w + x ) * 4, 4 ) != 0 )
+					++differ;
+		Check( differ == 0, "Mix 0 over a half-alpha clip is the clip back, alpha and all (" + std::to_string( differ )
+		                        + " pixels differ)" );
+	}
+
+	glDeleteTextures( 1, &nothingInput );
+	glDeleteTextures( 1, &halfInput );
+	t.Destroy();
 	CGLSetCurrentContext( nullptr );
 	CGLDestroyContext( context );
 	return g_failures;
@@ -2851,7 +3344,7 @@ int paramIndex( Pilot& plugin, const std::string& name )
 /// composition of that size would be.
 //---------------------------------------------------------------------------
 int runPipe( int width, int height, double fps, const std::string& scriptPath,
-             const std::vector< std::pair< std::string, float > >& overrides, bool viaCpu )
+             const std::vector< std::pair< std::string, float > >& overrides, bool viaCpu, int repeat )
 {
 	CGLContextObj context = createContext();
 	if( context == nullptr )
@@ -2950,6 +3443,13 @@ int runPipe( int width, int height, double fps, const std::string& scriptPath,
 			}
 			else
 			{
+				//--repeat: Resolume draws each instant two or more times -- the
+				//preview, the output, the thumbnails -- with SetTime repeating
+				//the same time before each. Anything stepped per call rather
+				//than per elapsed time would show here; verify.sh compares a
+				//take drawn once a frame with the same take drawn three times.
+				for( int r = 1; r < repeat; ++r )
+					renderOnly( instance, target, input, width, height, index / fps );
 				img = render( instance, target, input, width, height, index / fps );
 			}
 
@@ -3014,12 +3514,18 @@ void usage()
 		"  --error           blocks before a failure, against 1/r\n"
 		"  --message         the sweep's Message On context still fails a block\n"
 		"  --clock           the border survives a six-day host clock\n"
-		"  --names           nothing the host will silently truncate\n"
+		"  --names           nothing the host will silently truncate, or merge by name\n"
+		"  --diag            the constructor takes microseconds and touches no disk;\n"
+		"                    the log goes through a quoted path (run it on its own)\n"
 		"  --negative        perturb the model and prove the checks fail\n"
 		"\n"
 		"  checks that render:\n"
 		"  --reveal          the rendered frame against the order table, two rasters\n"
 		"  --pixels          attributes, border and message, two rasters\n"
+		"  --glstate         the host's GL state handed back as found, and the frame\n"
+		"                    under it the frame a clean state gets\n"
+		"  --alpha           a clear or half-alpha clip: opaque at Mix 1, valid\n"
+		"                    premultiplied between, the clip back at Mix 0\n"
 		"  --bench           720p, 1080p and 4K\n"
 		"\n"
 		"  the OpenFX build's renderer (source/Render.cpp):\n"
@@ -3031,6 +3537,8 @@ void usage()
 		"  --pipe            raw RGBA frames on stdin, raw RGBA frames on stdout\n"
 		"  --script PATH     parameter cues for --pipe: 'frame Name value'\n"
 		"  --fps N           the clock --pipe runs on (default 60)\n"
+		"  --repeat N        draw every frame N times at the same time, as Resolume\n"
+		"                    does (preview, output, thumbnails); the GPU path only\n"
 		"  --via-cpu         --pipe through Render.cpp, the OpenFX build's renderer,\n"
 		"                    instead of the shaders (Beat and Bar sync are FFGL-only)\n" );
 }
@@ -3049,6 +3557,7 @@ int main( int argc, char** argv )
 	std::vector< std::string > modes;
 	bool wantPipe = false;
 	bool viaCpu   = false;
+	int repeat    = 1;
 	std::string scriptPath;
 	double fps = 60.0;
 
@@ -3087,6 +3596,8 @@ int main( int argc, char** argv )
 			scriptPath = next();
 		else if( arg == "--fps" )
 			fps = std::strtod( next().c_str(), nullptr );
+		else if( arg == "--repeat" )
+			repeat = std::atoi( next().c_str() );
 		else if( arg == "--width" )
 			width = std::atoi( next().c_str() );
 		else if( arg == "--height" )
@@ -3136,7 +3647,12 @@ int main( int argc, char** argv )
 			std::fprintf( stderr, "pttest: --fps must be positive\n" );
 			return 2;
 		}
-		return runPipe( width, height, fps, scriptPath, overrides, viaCpu );
+		if( repeat < 1 )
+		{
+			std::fprintf( stderr, "pttest: --repeat must be at least 1\n" );
+			return 2;
+		}
+		return runPipe( width, height, fps, scriptPath, overrides, viaCpu, repeat );
 	}
 
 	//-----------------------------------------------------------------------
@@ -3158,10 +3674,11 @@ int main( int argc, char** argv )
 			else if( mode == "--message" ){ runMessage(); ranSomething = true; }
 			else if( mode == "--clock" )  { runClock(); ranSomething = true; }
 			else if( mode == "--names" )  { runNames(); ranSomething = true; }
+			else if( mode == "--diag" )   { runDiag(); ranSomething = true; }
 			else if( mode == "--negative" ) { runNegative(); ranSomething = true; }
 			else if( mode == "--cpu-bench" ) return runCpuBench( std::max( cpuBenchFrames, 1 ) );
 			else if( mode == "--reveal" || mode == "--pixels" || mode == "--bench" || mode == "--list"
-			         || mode == "--cpu" || mode == "--transition" )
+			         || mode == "--cpu" || mode == "--transition" || mode == "--glstate" || mode == "--alpha" )
 				needGL = true;
 			else
 			{
@@ -3199,6 +3716,10 @@ int main( int argc, char** argv )
 				runCpu();
 			else if( mode == "--transition" )
 				runTransition();
+			else if( mode == "--glstate" )
+				runGlState();
+			else if( mode == "--alpha" )
+				runAlpha();
 			else if( mode == "--bench" )
 				return runBench( benchFrames );
 		}

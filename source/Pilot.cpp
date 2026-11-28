@@ -5,6 +5,7 @@
 //is an unknown-type error on ScopedFBOBinding and nothing else.
 #include <ffglex/FFGLScopedFBOBinding.h>
 
+#include "ArenaPresets.h"
 #include "Controls.h"
 #include "Diag.h"
 #include "Font.h"
@@ -51,6 +52,126 @@ std::string glStringOrUnknown( GLenum name )
 
 /// Four beats to the bar, which is what every host here means by a bar.
 constexpr double kBeatsPerBar = 4.0;
+
+/**
+	The host's GL state, captured on the way in and handed back on the way out,
+	whichever way out it is.
+
+	A plugin draws in the host's context, between the host's own draws, and
+	whatever it leaves changed is what the host draws with next. The SDK's
+	`Scoped*` helpers set a binding to 0 on exit rather than putting back what
+	was there, so on their own they hand back FFGL's default state, not the
+	host's. This is everything InitGL and ProcessOpenGL touch: the
+	framebuffers, the viewport, the program, the vertex array and array buffer,
+	texture units 0-3 (the compose pass uses all four) and whichever unit the
+	host had active, the clear colour (PassBuffer clears a new buffer with its
+	own) and the pixel alignments (the message texture is uploaded at 1).
+
+	Blending, the depth and scissor tests and face culling are switched OFF for
+	the passes and put back afterwards. FFGL promises a host hands them over
+	off; if one did not, blending would mix each pass into its buffer's last
+	contents, a scissor would clip the 256x192 raster, and the SDK's quad winds
+	clockwise, so culling back faces would draw nothing at all.
+
+	`pttest --glstate` sets every item to something no plugin would choose and
+	checks each one after InitGL and after two frames, and that the frame drawn
+	under it is the frame a clean state gets.
+*/
+class HostGLState
+{
+public:
+	HostGLState()
+	{
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFbo );
+		glGetIntegerv( GL_VIEWPORT, viewport );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeUnit );
+		for( int u = 0; u < kUnits; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &unitTexture[ u ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeUnit ) );
+		if( activeUnit - GL_TEXTURE0 >= kUnits )
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &activeTexture );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, clearColour );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpackAlignment );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &packAlignment );
+
+		blend   = glIsEnabled( GL_BLEND );
+		depth   = glIsEnabled( GL_DEPTH_TEST );
+		scissor = glIsEnabled( GL_SCISSOR_TEST );
+		cull    = glIsEnabled( GL_CULL_FACE );
+		glDisable( GL_BLEND );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_SCISSOR_TEST );
+		glDisable( GL_CULL_FACE );
+	}
+
+	~HostGLState()
+	{
+		enable( GL_BLEND, blend );
+		enable( GL_DEPTH_TEST, depth );
+		enable( GL_SCISSOR_TEST, scissor );
+		enable( GL_CULL_FACE, cull );
+
+		glPixelStorei( GL_UNPACK_ALIGNMENT, unpackAlignment );
+		glPixelStorei( GL_PACK_ALIGNMENT, packAlignment );
+		glClearColor( clearColour[ 0 ], clearColour[ 1 ], clearColour[ 2 ], clearColour[ 3 ] );
+
+		for( int u = kUnits - 1; u >= 0; --u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( unitTexture[ u ] ) );
+		}
+		glActiveTexture( static_cast< GLenum >( activeUnit ) );
+		if( activeUnit - GL_TEXTURE0 >= kUnits )
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( activeTexture ) );
+
+		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFbo ) );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFbo ) );
+		glViewport( viewport[ 0 ], viewport[ 1 ], viewport[ 2 ], viewport[ 3 ] );
+	}
+
+	HostGLState( const HostGLState& )            = delete;
+	HostGLState& operator=( const HostGLState& ) = delete;
+
+private:
+	static void enable( GLenum cap, GLboolean on )
+	{
+		if( on )
+			glEnable( cap );
+		else
+			glDisable( cap );
+	}
+
+	static constexpr int kUnits = 4;
+
+	GLint drawFbo = 0, readFbo = 0, program = 0, vertexArray = 0, arrayBuffer = 0;
+	GLint viewport[ 4 ] = { 0, 0, 0, 0 };
+	GLint activeUnit = GL_TEXTURE0, activeTexture = 0;
+	GLint unitTexture[ kUnits ] = {};
+	GLfloat clearColour[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	GLint unpackAlignment = 4, packAlignment = 4;
+	GLboolean blend = GL_FALSE, depth = GL_FALSE, scissor = GL_FALSE, cull = GL_FALSE;
+};
+} // namespace
+
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, before
+// InitGL has logged anything. The line opens the log (mkdir(2), no shell) rather
+// than being lost.
+void presetLog( const std::string& message )
+{
+	pilot::diag::info( message );
+}
 } // namespace
 
 Pilot::Pilot() :
@@ -159,7 +280,18 @@ Pilot::Pilot() :
 
 	FFGLLog::LogToHost( "Created pilot effect" );
 
-	diag::init();
+	//No diag::init() here. Arena constructs every plugin at its startup scan,
+	//and 7.29 builds the next instance on one thread while it deinitialises
+	//the last on another; the SDK's prototype can be deleted under a slow
+	//constructor. Opening the log made its folder, which used to start a shell,
+	//so it is now opened by the first line logged -- InitGL's GL strings.
+	//`pttest --diag` times this constructor and checks it touches no disk.
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process, at Arena's plugin scan
+	// (the one constructor that has no instance being torn down beside it),
+	// and nothing outside Resolume, so `pttest --diag` still sees no disk.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
@@ -314,12 +446,12 @@ bool Pilot::PassesForTest( std::vector< unsigned char >& raster, std::vector< fl
 	raster.assign( static_cast< size_t >( zx::kScreenW ) * zx::kScreenH * 4, 0 );
 	attributes.assign( static_cast< size_t >( zx::kCellsX ) * zx::kCellsY * 4, 0.0f );
 
+	const HostGLState host;
 	glPixelStorei( GL_PACK_ALIGNMENT, 1 );
 	glBindTexture( GL_TEXTURE_2D, rasterBuffer.GetTextureInfo().Handle );
 	glGetTexImage( GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, raster.data() );
 	glBindTexture( GL_TEXTURE_2D, attrBuffer.GetTextureInfo().Handle );
 	glGetTexImage( GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, attributes.data() );
-	glBindTexture( GL_TEXTURE_2D, 0 );
 	return glGetError() == GL_NO_ERROR;
 }
 
@@ -387,6 +519,11 @@ bool Pilot::buildMessageTexture()
 
 FFResult Pilot::InitGL( const FFGLViewportStruct* vp )
 {
+	//Compiling binds nothing, but the quad's set-up leaves its vertex array and
+	//buffer bindings at 0 and the message texture's upload leaves the unpack
+	//alignment at 1 and the active unit's texture at 0. Handed back as found.
+	const HostGLState host;
+
 	//The GL strings first, and unconditionally. When a shader will not compile
 	//it is almost always the driver or the GL version, and knowing which machine
 	//reported what is the whole diagnosis.
@@ -426,6 +563,10 @@ FFResult Pilot::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		return FF_FAIL;
 
 	const FFGLTextureStruct& input = *pGL->inputTextures[ 0 ];
+
+	//Everything below changes the host's state; this hands it back on every
+	//way out, and keeps blending, depth, scissor and culling off meanwhile.
+	const HostGLState host;
 
 	//The host's viewport, not the one InitGL was handed: Resolume changes
 	//composition resolution without reinitialising the plugin. Captured up
@@ -537,12 +678,8 @@ FFResult Pilot::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 
 		quad.Draw();
 
-		for( GLenum unit : { GL_TEXTURE3, GL_TEXTURE2, GL_TEXTURE1, GL_TEXTURE0 } )
-		{
-			glActiveTexture( unit );
-			glBindTexture( GL_TEXTURE_2D, 0 );
-		}
-		glActiveTexture( GL_TEXTURE0 );
+		//Units 0-3, the active unit, the program and the framebuffer go back
+		//to what the host had when `host` goes out of scope.
 	}
 
 	return FF_SUCCESS;

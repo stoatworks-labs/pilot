@@ -1,0 +1,189 @@
+{
+  "SW Pilot": {
+    "uid": "PT01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Type",
+        "type": "choice",
+        "options": [
+          "ZX 48",
+          "ZX 128",
+          "C64 turbo",
+          "Amstrad"
+        ],
+        "default": "ZX 48",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Baud",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Ink",
+        "type": "choice",
+        "options": [
+          "Black",
+          "Blue",
+          "Red",
+          "Magenta",
+          "Green",
+          "Cyan",
+          "Yellow",
+          "White"
+        ],
+        "default": "Black",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Paper",
+        "type": "choice",
+        "options": [
+          "Black",
+          "Blue",
+          "Red",
+          "Magenta",
+          "Green",
+          "Cyan",
+          "Yellow",
+          "White"
+        ],
+        "default": "White",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0
+        ],
+        "default_value": 7.0
+      },
+      {
+        "name": "Bright",
+        "type": "choice",
+        "options": [
+          "Off",
+          "Auto",
+          "On"
+        ],
+        "default": "Auto",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 1.0
+      },
+      {
+        "name": "Progress",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.44999998807907104
+      },
+      {
+        "name": "Sync",
+        "type": "choice",
+        "options": [
+          "Manual",
+          "Clip time",
+          "Beat",
+          "Bar"
+        ],
+        "default": "Manual",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Error Rate",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Message On",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "Border On",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "Border Width",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3199999928474426
+      },
+      {
+        "name": "Pilot Length",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.1599999964237213
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Background",
+        "type": "choice",
+        "options": [
+          "Paper",
+          "Black",
+          "Clip"
+        ],
+        "default": "Paper",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      }
+    ]
+  }
+}

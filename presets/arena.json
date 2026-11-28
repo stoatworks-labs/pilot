@@ -1,0 +1,115 @@
+{
+  "SW Pilot": {
+    "kind": "effect",
+    "uid": "PT01",
+    "keep": [
+      "Opacity",
+      "Progress",
+      "Mix"
+    ],
+    "presets": [
+      {
+        "name": "48K ROM Load",
+        "params": {
+          "Type": "ZX 48",
+          "Baud": 0.5,
+          "Ink": "Black",
+          "Paper": "White",
+          "Bright": "Auto",
+          "Sync": "Clip time",
+          "Error Rate": 0.0,
+          "Message On": true,
+          "Border On": true,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Paper"
+        }
+      },
+      {
+        "name": "Watch It Load",
+        "params": {
+          "Type": "ZX 48",
+          "Baud": 1.0,
+          "Ink": "Black",
+          "Paper": "White",
+          "Bright": "Auto",
+          "Sync": "Clip time",
+          "Error Rate": 0.0,
+          "Message On": true,
+          "Border On": true,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Paper"
+        }
+      },
+      {
+        "name": "R Tape Loading Error",
+        "params": {
+          "Type": "ZX 48",
+          "Baud": 1.0,
+          "Ink": "Black",
+          "Paper": "White",
+          "Bright": "Auto",
+          "Sync": "Clip time",
+          "Error Rate": 0.3,
+          "Message On": true,
+          "Border On": true,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Paper"
+        }
+      },
+      {
+        "name": "Turbo on the Bar",
+        "params": {
+          "Type": "C64 turbo",
+          "Baud": 0.75,
+          "Ink": "Black",
+          "Paper": "White",
+          "Bright": "Auto",
+          "Sync": "Bar",
+          "Error Rate": 0.0,
+          "Message On": true,
+          "Border On": true,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Black"
+        }
+      },
+      {
+        "name": "Amstrad over the Clip",
+        "params": {
+          "Type": "Amstrad",
+          "Baud": 0.75,
+          "Ink": "Black",
+          "Paper": "White",
+          "Bright": "Auto",
+          "Sync": "Clip time",
+          "Error Rate": 0.0,
+          "Message On": true,
+          "Border On": false,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Clip"
+        }
+      },
+      {
+        "name": "128K Dark Screen",
+        "params": {
+          "Type": "ZX 128",
+          "Baud": 0.5,
+          "Ink": "White",
+          "Paper": "Black",
+          "Bright": "On",
+          "Sync": "Clip time",
+          "Error Rate": 0.0,
+          "Message On": true,
+          "Border On": true,
+          "Border Width": 0.32,
+          "Pilot Length": 0.16,
+          "Background": "Paper"
+        }
+      }
+    ]
+  }
+}

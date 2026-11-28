@@ -7,6 +7,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace pilot::diag
@@ -17,7 +19,7 @@ constexpr const char* kAppName = "pilot";
 
 std::mutex g_mutex;
 std::string g_path;
-bool g_ready = false;
+bool g_opened = false;
 
 std::string environmentVariable( const char* name )
 {
@@ -67,8 +69,19 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	// mkdir(2) a component at a time, as the Windows branch does. This was
+	// std::system( "mkdir -p '...'" ): a shell started from inside the host,
+	// milliseconds of it, and a quote in the path either broke the command or
+	// was eaten by it, so the log went to a different folder or nowhere. An
+	// existing directory is EEXIST, which is ignored.
+	std::string partial;
+	for( char c : path )
+	{
+		if( c == '/' && !partial.empty() )
+			(void)::mkdir( partial.c_str(), 0755 );
+		partial += c;
+	}
+	(void)::mkdir( path.c_str(), 0755 );
 #endif
 }
 
@@ -86,12 +99,9 @@ std::string timestamp( const char* format )
 	return buffer;
 }
 
-void write( const char* level, const std::string& message )
+/// One line onto the end of the file. The caller holds the mutex.
+void append( const char* level, const std::string& message )
 {
-	std::lock_guard<std::mutex> lock( g_mutex );
-	if( !g_ready )
-		return;
-
 	// Opened and closed per line rather than held open. An effect logs a
 	// handful of lines per session, and a plugin holding a file handle open
 	// for the life of the host is a worse trade than the open() cost. It also
@@ -102,26 +112,42 @@ void write( const char* level, const std::string& message )
 	file << timestamp( "%Y-%m-%dT%H:%M:%S" ) << " " << level << " " << kAppName << ": " << message
 		 << std::endl;
 }
+
+/// Decide the path, make the folder and write the build line -- once per
+/// process, from the first line anybody logs. The caller holds the mutex.
+///
+/// Not from the constructor: Arena constructs every plugin at its startup
+/// scan, and 7.29 builds the next instance on one thread while it tears the
+/// last down on another, so a constructor has microseconds. The first line is
+/// InitGL's GL strings, where there is time.
+void openOnce()
+{
+	if( g_opened )
+		return;
+	g_opened = true;
+
+	const std::string directory = logDirectory();
+	createDirectories( directory );
+#if defined( _WIN32 )
+	g_path = directory + "\\" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
+#else
+	g_path = directory + "/" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
+#endif
+	append( "INFO ", std::string( "plugin loaded build=" ) + __DATE__ + " " + __TIME__ );
+}
+
+void write( const char* level, const std::string& message )
+{
+	std::lock_guard<std::mutex> lock( g_mutex );
+	openOnce();
+	append( level, message );
+}
 } // namespace
 
 void init()
 {
-	{
-		std::lock_guard<std::mutex> lock( g_mutex );
-		if( g_ready )
-			return;
-
-		const std::string directory = logDirectory();
-		createDirectories( directory );
-#if defined( _WIN32 )
-		g_path = directory + "\\" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
-#else
-		g_path = directory + "/" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
-#endif
-		g_ready = true;
-	}
-
-	info( std::string( "plugin loaded build=" ) + __DATE__ + " " + __TIME__ );
+	std::lock_guard<std::mutex> lock( g_mutex );
+	openOnce();
 }
 
 void info( const std::string& message )

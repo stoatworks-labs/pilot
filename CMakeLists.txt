@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Pilot
-    VERSION 0.2.0
+    VERSION 0.2.1
     LANGUAGES CXX
 )
 
@@ -119,12 +119,21 @@ add_library(pilot_core OBJECT
     source/shaders/Compose.cpp
     source/Pilot.h
     source/Pilot.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(pilot_core PUBLIC source)
 target_link_libraries(pilot_core PUBLIC ffgl::sdk pilot_model)
 target_compile_definitions(pilot_core PUBLIC PILOT_VERSION="${PROJECT_VERSION}")
 set_target_properties(pilot_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# PT01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(pilot_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" PT01)
 
 # On Windows/Linux the SDK headers pull in <GL/glew.h>. The SDK links GLEW
 # privately, so consumers need it too -- for the include path and for the
@@ -202,11 +211,14 @@ if(PILOT_BUILD_TOOLS AND APPLE)
     add_test(NAME message    COMMAND pttest --message)
     add_test(NAME clock      COMMAND pttest --clock)
     add_test(NAME names      COMMAND pttest --names)
+    add_test(NAME diag       COMMAND pttest --diag)
     add_test(NAME negative   COMMAND pttest --negative)
     add_test(NAME reveal     COMMAND pttest --reveal)
     add_test(NAME pixels     COMMAND pttest --pixels)
     add_test(NAME cpu        COMMAND pttest --cpu)
     add_test(NAME transition COMMAND pttest --transition)
+    add_test(NAME glstate    COMMAND pttest --glstate)
+    add_test(NAME alpha      COMMAND pttest --alpha)
 endif()
 
 # ---------------------------------------------------------------------------

@@ -7,16 +7,21 @@
 #   shaders       does every shader compile, through a real GLSL compiler,
 #                 before a host has to find out
 #   build         a fresh universal Release build
-#   model         the ten checks that need no GL context at all: the two address
-#                 derivations against each other, the revealed set against the
-#                 independently written table, the interleave, the attribute
-#                 block, the border period at two rasters, the error rate
-#                 against 1/r, the pinned sweep context, the clock, the names,
-#                 and the negative controls that prove all of the above can fail
+#   model         the eleven checks that need no GL context at all: the two
+#                 address derivations against each other, the revealed set
+#                 against the independently written table, the interleave, the
+#                 attribute block, the border period at two rasters, the error
+#                 rate against 1/r, the pinned sweep context, the clock, the
+#                 names, the constructor's cost and the log's path, and the
+#                 negative controls that prove the model checks can fail
 #   render        the two checks that rasterise, each run at 1920x1080 AND at
 #                 640x480, because a thresholded position measurement quantises
 #                 to whole cells and a check that only runs at one raster cannot
 #                 tell you that
+#   host          what a real host does that no picture test does: each
+#                 instant drawn three times is one frame, the host's GL state
+#                 is handed back as found, and a clip with alpha comes out
+#                 opaque at Mix 1 and as itself at Mix 0
 #   openfx copy   the OpenFX build's CPU copy of the passes (Render.cpp) against
 #                 the GPU, pixel by pixel, every difference explained or a
 #                 failure -- and its transition against the GPU's own frames
@@ -212,7 +217,9 @@ fi
 # of a rasteriser or of a raster.
 #---------------------------------------------------------------------------
 step "model (no GL context)"
-for t in agree order thirds attributes border error message clock names negative; do
+# One invocation each, which --diag needs: it must be the first thing in its
+# process to construct the plugin or touch the log.
+for t in agree order thirds attributes border error message clock names diag negative; do
 	if "$BUILD/pttest" --$t >/dev/null 2>&1; then pass "pttest --$t"; else fail "pttest --$t"; fi
 done
 
@@ -222,6 +229,70 @@ done
 step "render (1920x1080 and 640x480)"
 for t in reveal pixels; do
 	if "$BUILD/pttest" --$t >/dev/null 2>&1; then pass "pttest --$t"; else fail "pttest --$t"; fi
+done
+
+#---------------------------------------------------------------------------
+# What a real host does to the plugin that no picture test does.
+#
+# --repeat: Resolume draws each instant two or more times -- the preview, the
+# output, the thumbnails -- calling SetTime with the same time before each
+# (measured in Arena 7.29 across the fleet). A load position, a bit clock or an
+# error stream stepped per draw would run two or three times fast there, and
+# the preview and the output would disagree. Pilot keeps no state between
+# frames, so two takes -- Clip time at four times the baud with blocks
+# failing, and Beat -- drawn once a frame must be byte-identical to the same
+# takes drawn three times a frame.
+#
+# --glstate: the host's framebuffers, viewport, program, vertex array, array
+# buffer, texture units, blending, depth, scissor, culling, clear colour and
+# pixel alignments handed back as found, after InitGL and after two frames,
+# and the frame drawn under that state the frame a clean one gets. v0.2.0 left
+# the unpack alignment at 1, the clear colour at 0 and everything the SDK's
+# Scoped* helpers touch at 0, and drew nothing under a host's face culling.
+#
+# --alpha: over a clear clip, every pixel opaque at Mix 1; valid premultiplied
+# colour at Mix 0.5; the clip back, alpha and all, at Mix 0.
+#---------------------------------------------------------------------------
+step "host (repeat draws, GL state, alpha)"
+repdir=$(mktemp -d)
+python3 -c "
+import sys
+W, H = 320, 240
+frame = bytearray()
+for y in range(H):
+	for x in range(W):
+		frame += bytes(((x * 3) & 255, (y * 5) & 255, (x * y) & 255, 255))
+sys.stdout.buffer.write(bytes(frame) * 24)
+" > "$repdir/in.rgba"
+repeat_ok=1
+for take in clip beat; do
+	if [ "$take" = clip ]; then
+		sets=( --set "Sync=1" --set "Baud=1" --set "Pilot Length=0" --set "Error Rate=0.3" )
+	else
+		sets=( --set "Sync=2" --set "Error Rate=0.3" )
+	fi
+	for n in 1 3; do
+		"$BUILD/pttest" --pipe --size 320x240 --fps 29 --repeat "$n" "${sets[@]}" \
+			< "$repdir/in.rgba" > "$repdir/$take-x$n" 2>/dev/null
+	done
+	if [ ! -s "$repdir/$take-x1" ] || ! cmp -s "$repdir/$take-x1" "$repdir/$take-x3"; then
+		repeat_ok=0
+		printf '   the %s take differs when each frame is drawn three times\n' "$take"
+	fi
+done
+if [ "$repeat_ok" = 1 ]; then
+	pass "each frame drawn three times is byte-identical to each drawn once (Clip time with errors, Beat)"
+else
+	fail "drawing each frame three times changes the picture -- something steps per draw, not per frame"
+fi
+rm -rf "$repdir"
+for t in glstate alpha; do
+	if "$BUILD/pttest" --$t >/tmp/pilot-$t.log 2>&1; then
+		pass "pttest --$t"
+	else
+		fail "pttest --$t -- see /tmp/pilot-$t.log"
+		grep FAIL /tmp/pilot-$t.log | head -5
+	fi
 done
 
 #---------------------------------------------------------------------------
@@ -553,6 +624,22 @@ for path, k in ((sys.argv[1], 0), (sys.argv[2], 1)):
 			esac
 		fi
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'
