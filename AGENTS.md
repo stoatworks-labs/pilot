@@ -53,11 +53,13 @@ source/Shaders.h          the three passes.
 source/shaders/Raster.cpp   the clip, box-filtered onto 256x192.
 source/shaders/Attr.cpp     one texel per 8x8 cell: ink, paper, bright, threshold.
 source/shaders/Compose.cpp  the address order, the reveal, the border, the message.
-source/Pilot.{h,cpp}      the plugin: parameters, the clock, the three passes.
+source/Pilot.{h,cpp}      the plugin: parameters, the clock, the three passes, HostGLState.
 source/PassBuffer.*       FFGLFBO with the SDK's leaked colour texture fixed.
+source/ArenaPresets.*     vendored: writes the presets into Resolume's own menu (§10).
 source/ofx/PilotOFX.cpp   the OpenFX plugin: filter and transition. Marshalling only.
 external/openfx/          the OpenFX SDK subset (headers + Support library), vendored.
-tools/pttest/             the offline harness. Fourteen check groups; ten need no GL.
+presets/                  the Arena presets: arena.json, the harvested schema, the XML.
+tools/pttest/             the offline harness. Seventeen check groups; eleven need no GL.
 tools/sweep.py            no control is silently dead.
 tools/verify.sh           all of it, from a fresh universal build.
 ```
@@ -65,7 +67,7 @@ tools/verify.sh           all of it, from a fresh universal build.
 **Almost nothing is decided in the shader that could be decided on the CPU.** The
 byte count, the border phase and the error state all arrive as uniforms, worked
 out once per frame by `frame::Prepare` (`Frame.cpp`) from the tape in
-`Loader.cpp`. That is not an optimisation — it is what lets ten of the fourteen check
+`Loader.cpp`. That is not an optimisation — it is what lets eleven of the seventeen check
 groups run with no GL context at all, so the claims about the address order, the
 border period and the error rate cannot be a property of a rasteriser or of a
 raster. What the shader owns is the thing only the shader can own: the address
@@ -166,7 +168,55 @@ viewport up front and restores it before the composite for that reason.
 `FFGLFBO::Initialise` sizes its new colour texture under one of those, so
 *allocating a buffer silently unbinds your input texture from the active unit*. The
 symptom is the dangerous part: correct on every frame except the one that
-allocates. Both `Ensure()` calls happen before anything binds a texture.
+allocates. Both `Ensure()` calls happen before anything binds a texture. The same
+helpers hand the *host* FFGL's default state rather than its own, so since 0.2.1
+`HostGLState` (Pilot.cpp) does the restoring: it captures the framebuffers,
+viewport, program, vertex array, array buffer, texture units 0-3 plus whichever
+unit the host had active, the clear colour and the pixel alignments on the way
+into InitGL, ProcessOpenGL and `PassesForTest`, and puts them back on every way
+out. Never rely on a `Scoped*` to put anything back. v0.2.0 left the unpack
+alignment at 1 after InitGL (the message texture is uploaded at 1), which could
+skew a texture the host uploaded later, and left the clear colour at 0 after the
+frame that allocates. `pttest --glstate` found 4, 9 and 7 of its 21 items changed
+after InitGL and the first two frames on v0.2.0's code, none now.
+
+**The SDK's screen quad winds clockwise, so a host's face culling draws nothing at
+all.** FFGL promises a host hands blending, depth, scissor and culling over off,
+and nothing enforces it. With culling on, every pass draws nothing; with blending
+on, each pass mixes into its buffer's old contents; a scissor clips the 256×192
+raster. `HostGLState` switches all four off for the passes and puts back what the
+host had. `--glstate` turns them all on and checks the frame is the clean one.
+
+**The constructor has microseconds.** Arena constructs every plugin at its startup
+scan, and 7.29 builds the next instance on one thread while it tears the last down
+on another: the SDK's prototype can be deleted under a slow constructor (the fleet
+measured 11 ms being enough). v0.2.0's constructor opened the log, and opening it
+ran `std::system( "mkdir -p '<folder>'" )`: a shell from inside the host, 5.5-7.6
+ms of it on the M4, and a quote in the path either broke the command or was eaten
+by it (`o'brien's logs` became `obriens logs`), so the log went to the wrong folder
+or nowhere. The folder is now made with mkdir(2), a component at a time, and the
+log is opened by the first line logged rather than by the constructor.
+`pttest --diag` points the log at a folder with a quote and a space in its path,
+times the first construction and 200 more against 1 ms, checks no folder appeared,
+then logs a line and finds it there. It must be the first thing in its process to
+touch the log, so verify.sh runs it on its own.
+
+**So `plugin loaded build=` is no longer in every process's log.** The build line
+is written when the log opens, which is the first line anything logs: InitGL's GL
+strings, or in Resolume the preset installer's one line at the plugin scan, which
+it writes only when it has work to do (first run, a release that changes the set,
+a missing `SW Pilot` folder) or is switched off. A copy Arena only scanned, with
+the presets already in place, writes no log at all. The folder is
+`~/Library/Logs/pilot` unless `NESOLUME_LOG_DIR` names another: that name is
+nesolume's, carried over when Diag.cpp was copied (the rest of the fleet uses
+`<PLUGIN>_LOG_DIR`), and `--diag` relies on it.
+
+**The vendored About block opens its link on any value of 0.5 or more**, not on a
+rising edge (`handleParam` in `StoatworksAboutParams.h`). An event parameter is
+1.0 on press and 0.0 on release, so that is one open per press; a host that sent
+1.0 twice would open the browser twice. The file is vendored from
+stoatworks-backend/about/ffgl by `sync-about.py`, so it is fixed there or not at
+all.
 
 **`ffglex::FFGLFBO::Release()` leaks the colour texture.** It deletes the
 framebuffer and the depth renderbuffer, then tests `depthBufferID` a second time
@@ -339,7 +389,10 @@ missing float-ambiguity window, the sweep's impossible floor for `Message On`, a
 | 32 | `--clock` parity | reducing the phase mod 2 keeps the stripe's parity | **none** | integer parity over 2000 samples | no | no |
 | 33 | `--names` plugin name | `SW Pilot` fits the FFGL `char[16]` field | none | string length; the field is not null-terminated, so the host truncates silently | no | no |
 | 34 | `--names` parameters | ≤ 16 characters, all unique | none | string comparison | no | no |
-| 35 | `--names` count | the host is told about all 18 | none | integer equality | no | no |
+| 34a | `--names` Arena addresses | every name lowered with its spaces taken out is unique, and none is `opacity` | none | string comparison. Arena keys a control by that address in compositions, OSC, its REST API and its preset files, so `Border On` and `BorderOn` would be one control there, and an `Opacity` would land on Arena's own | no | no |
+| 35 | `--names` count | the host is told about all 19 | none | integer equality | no | no |
+| 35a | `--diag` constructor | the first construction in the process, and each of the next 200, under 1 ms | 1000 µs | forty times what the first construction costs on the M4 (10-25 µs) and a fifth of v0.2.0's (5.5-7.1 ms, one fork and exec of `/bin/sh`) | no | no |
+| 35b | `--diag` no disk, any path | constructing made no folder; the first line logged opens the log in a folder with a quote and a space in its path, build line first | none | the folder's existence and a string search of the file | no | no |
 | 36 | `--negative` ×10 | each broken model raises ≥ 1 failure | none | a check that cannot fail is not a check. Perturbations: three address orders, a 1% and a 0.1% baud error, a 15% and a 3% rate error | no | no |
 | 37 | `--reveal` rendered set | 49,152 probes × 6 byte counts against the table | **none** — exact 8-bit RGB | a black input makes every cell flat and dark, so the frame is a binary readout of the reveal mask: ink (0,0,0) or paper (215,215,215) | **yes** | **yes — run at 1920×1080 and 640×480** |
 | 38 | `--reveal` probe validity | every probe lands on the Spectrum pixel it was aimed at | none | the shader's own mapping, inverted in float. Not assumed — asserted | **yes** | **yes** |
@@ -371,6 +424,12 @@ missing float-ambiguity window, the sweep's impossible floor for `Message On`, a
 | 61c | `--transition` Fade middle | at 0.2, 0.5, 0.8, and at End Length 0: Cut at the remapped progress | **none** — byte-identical | the same uniforms reach the same code | no | **yes** |
 | 61d | `--transition` Fade control | the late ramp against the wrong plain clip | **> 1% of values out** | the negative control for 61b. Measured 6.2 million channel values out at 1920×1080 | no | **yes** |
 | 62 | `--cpu-bench` | Render.cpp's ms/frame, threaded and single | **not pass/fail** | as line 53, for the CPU | no | yes, by construction |
+| 63 | `--glstate` handed back | 21 items of a host state no plugin would choose (both framebuffers, program, vertex array, array buffer, active unit, units 0-5, pack and unpack alignment, viewport, blend function, clear colour, blending, depth, scissor, culling) as the host left them after InitGL, the first frame (which allocates) and a second | **none** | equality of the values GL reports back. v0.2.0's code left 4, 9 and 7 changed | **yes** | no |
+| 64 | `--glstate` frame | the frame drawn under that state against the frame a clean state gets | **none** — byte-identical | blending, depth, scissor and culling are off for the passes, so the same uniforms reach the same code | **yes** | no |
+| 65 | `--alpha` Mix 1 | over a clear clip, every output pixel opaque: three Backgrounds × three Progress positions | none | integer equality to 255. The screen is a television picture; passing the clip's alpha through would cut it to the clip's silhouette | **yes** | no |
+| 66 | `--alpha` Mix 0.5 | over a half-alpha clip, no channel above its alpha, three Backgrounds | none | integer comparison: valid premultiplied colour | **yes** | no |
+| 67 | `--alpha` Mix 0 | the half-alpha clip back, alpha and all | **none** — byte-identical | as line 52 | **yes** | no |
+| 68 | `verify.sh` repeat draws | two takes through `--pipe` (Clip time at ×4 baud with no pilot and Error Rate 0.3; Beat with Error Rate 0.3), 24 frames at 320×240, drawn once and three times a frame | **none** — byte-identical | Pilot keeps no state between frames, so a draw repeated at the same time is the same draw; anything stepped per call would show | **yes** | no |
 
 Two things the table does not contain, and the absence is deliberate:
 
@@ -400,8 +459,21 @@ Two things the table does not contain, and the absence is deliberate:
   byte, exactly, and the same stripe count at 1080 rows as at 240.
 - **The error rate is 1/r**, over 20,000 seeded draws at five rates, inside four
   standard errors of the geometric distribution's own mean every time.
-- **Every one of the 10 model checks fails when the model is broken** — ten
-  deliberate perturbations, ten detections.
+- **The model checks fail when the model is broken** — ten deliberate
+  perturbations (three wrong address orders against `--agree`, two against
+  `--order`, one against `--thirds`, two baud errors against `--border`, two rate
+  errors against `--error`), ten detections.
+- **The host's state is handed back, and repeat draws change nothing.** After
+  InitGL and two frames, all 21 items of `--glstate`'s odd host state are as the
+  host left them, and the frame under it is the clean frame byte for byte. Two
+  takes drawn three times a frame are byte-identical to the same takes drawn once.
+  Over a clip with alpha the output is opaque at Mix 1, valid premultiplied colour
+  at Mix 0.5 and the clip itself at Mix 0. The constructor takes 10-25 µs and
+  touches no disk (`--diag`). v0.2.0's code fails both `--diag` (its constructor
+  took 5.5-7.1 ms) and `--glstate`.
+- **In Resolume on macOS, through Arena's REST API only** (Arena 7.29, M4 Max, a
+  local build of v0.2.1): all six presets are listed and each recalls exactly the
+  values `presets/arena.json` asks for, drawn there on a still test card.
 - **All 14 controls move the picture** (`tools/sweep.py`), and **Mix 0 is a
   byte-exact bypass** at both rasters whatever else is set.
 - **The build is universal and exports `plugMain`** — `lipo` reports
@@ -412,9 +484,11 @@ Two things the table does not contain, and the absence is deliberate:
   Support the work).
 - **CI has run on GitHub, on a second rasteriser.** `ci.yml` on GitHub's macOS
   runner, which has no GPU, so the harness fell back to Apple's software
-  renderer. The ten model checks (`--agree --order --thirds --attributes --border
-  --error --message --clock --names --negative`), the two rasterising checks
-  (`--reveal`, `--pixels`) and the control sweep at 320×180 all passed there.
+  renderer. Ten of the eleven model checks (`--agree --order --thirds --attributes
+  --border --error --message --clock --names --negative`: all but `--diag`), the
+  two rasterising checks (`--reveal`, `--pixels`) and the control sweep at 320×180
+  all passed there. `ci.yml` doesn't run 0.2.1's `--diag`, `--glstate`, `--alpha`
+  or repeat-draw checks.
 - **The Windows x64 DLL has been compiled**, with MSVC, by `release.yml` on
   GitHub.
 - **The render cost**, by `pttest --bench` (240 frames after a 60-frame warm-up,
@@ -436,8 +510,9 @@ Two things the table does not contain, and the absence is deliberate:
 
 **Assumed, or not yet done:**
 
-- **Never loaded into Resolume on macOS**, and never installed into Arena there.
-  On Windows, a CI build passed Resolume Arena 7.27.1's gate on llvmpipe on 2026-09-23, 9 of 9 (see README Status). How the parameters *present* — four groups in the inspector, two eight-entry colour
+- **In Resolume on macOS only through Arena's REST API**, which listed and
+  recalled the presets on a still test card; nobody has looked at the inspector
+  or at moving footage there. WINDOWS_PENDING On Windows, a CI build of v0.1.0 passed Resolume Arena 7.27.1's gate on llvmpipe on 2026-09-23, 9 of 9 (see README Status). How the parameters *present* — four groups in the inspector, two eight-entry colour
   dropdowns, Arena's premultiplied textures, its real texture sizes — is exactly
   what the offline harness cannot tell you, because it supplies its own textures.
 - **The universal build has never run on Intel**, only been `lipo`-verified.
@@ -450,10 +525,14 @@ Two things the table does not contain, and the absence is deliberate:
 - **`Bright = Auto`'s crossover is half way between the two hardware levels**
   (0.921 on the brightest channel in the cell). That is arithmetic; whether it is
   the right *aesthetic* call on real footage has not been checked.
-- **No factory presets.** Not started. (The browser demo exists: see §8; the
-  OpenFX build exists: see §9, which says what of it is assumed.) `pttest --pipe` (raw RGBA frames in and out, the fleet's format, with
+- **The presets are only as checked as the REST API checks them.** They are
+  listed and each recalls exactly, drawn on a still test card; how they look in
+  a show is a judgement nobody has made yet. (The browser demo
+  exists: see §8; the OpenFX build exists: see §9, which says what of it is
+  assumed.) `pttest --pipe` (raw RGBA frames in and out, the fleet's format, with
   a `frame Name value` cue sheet) was added on 2026-09-23 to film the video; it
-  is a renderer, asserts nothing, and no check runs through it.
+  is a renderer and asserts nothing, but since 0.2.1 verify.sh's repeat-draw step
+  compares its output drawn once a frame with its output drawn three times.
 - **Render cost figures are macOS-only.** Nothing has timed the Windows build.
 - **The OpenFX build has been in one real OpenFX host only**: DaVinci Resolve
   Studio 21.1 on macOS, as a Fusion tool and as an Edit-page transition
@@ -498,8 +577,9 @@ Two things the table does not contain, and the absence is deliberate:
 - User guide: `docs/USER-GUIDE.md` is the only copy anyone edits; the website's
   `build_guides.py` renders it to `docs/USER-GUIDE.pdf` and to
   https://stoatworks-labs.com/software/pilot/guide/.
-- Display name `SW Pilot`, FFGL id `PT01`, bundle id `com.stoatworks.ffgl.pilot`,
-  version `0.2.0` in `CMakeLists.txt`, `source/StoatworksAbout.h` and
+- Display name `SW Pilot`, FFGL id `PT01` (also the presets' ledger key),
+  bundle id `com.stoatworks.ffgl.pilot`,
+  version `0.2.1` in `CMakeLists.txt`, `source/StoatworksAbout.h` and
   `vcpkg.json`, and `0, 2` as the plugin major and minor version in `Pilot.cpp`'s
   `CFFGLPluginInfo` (what the host reads; it has no patch field). The OpenFX
   bundle takes its version from `CMakeLists.txt`.
@@ -559,16 +639,12 @@ audio caveat beyond that: the loading signal is drawn, never heard.
 
 **Decided without asking.** The page carries only the seventeen glyphs the
 message uses, not graticule's whole font; the check holds each one against
-`Font.cpp`. The presets are the page's own (the plugin ships none) and are
+`Font.cpp`. The presets are the page's own (when it was made the plugin shipped
+none, and the six in Resolume's menu since 0.2.1 are a different set) and are
 plain parameter values — *Watch it load* is Clip time at ×4 baud, ten seconds a
 load. A line under the canvas reports bytes in, the attempt and which part of
 the display file is arriving, because in Manual nothing moves by itself and a
 visitor should be told that is the design.
-
-**Left stale on purpose.** `docs/USER-GUIDE.md` still says there is no browser
-demo. The guide is rendered to a PDF and to the website by `build_guides.py`,
-which is a release chore rather than a demo one; correct it at the next guide
-sync.
 
 Deploy with `cf-run npx wrangler deploy` from the repo root; there is no build
 step. Verify by content, not by status code:
@@ -759,6 +835,52 @@ changes nothing visible; the declaration is still the correct one, and other hos
 
 The flag changes no pixels: `ofxprobe` renders byte-identical with and without it,
 on a moving sequence, on a still and under `--quirks fusion`.
+
+## 10. Arena-native presets (0.2.1)
+
+Six presets in Resolume's own preset menu, written by the plugin itself the first
+time Arena or Avenue loads it. Resolume's menu is a folder of XML files,
+`Documents/Resolume <Edition>/Presets/Video Effects/SW Pilot/`, read once when
+Resolume starts, and of the ways a fleet plugin arrives only the Windows installer
+could put a file there. So the plugin does it. The machinery is the fleet kit in
+`stoatworks-backend/resolume-presets/` (its README is the reference); this repo
+carries vendored copies and data:
+
+```
+presets/arena.json            what the presets are (names + values, by control name)
+presets/arena-schema.json     what Arena calls each control, harvested from Arena itself
+presets/arena/**.xml          generated, committed, compiled into the plugin
+cmake/ArenaPresets.cmake      turns the XML into a C++ array (vendored)
+source/ArenaPresets.{h,cpp}   writes them out with a ledger (vendored)
+```
+
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are **vendored**.
+  Fix them in the backend and re-run its `sync.sh`, never the copies.
+- `presets/arena.json` is the source, hand-written. `arena-schema.json` is
+  harvested from a running Arena by `arena_presets.py harvest`. The XML is built
+  from the two by `arena_presets.py build .` and **committed**: the plugin's build
+  needs nothing but CMake. Each XML file is a configure dependency, so an edited
+  one re-runs CMake's configure on the next build and the new bytes are compiled in.
+- `installBundled()` is the last thing the constructor does. It runs once per
+  process (`std::call_once`), at Arena's plugin scan, before Arena lists presets,
+  so they appear on the very first launch. Outside Arena and Avenue it returns
+  before writing or logging anything, so `pttest --diag` still sees a constructor
+  that touches no disk. In Resolume its one log line, when it has work to do,
+  is what opens the log, early (§3).
+- The ledger, `~/Library/Application Support/Stoatworks/arena-presets/PT01-<edition>.txt`
+  (`%APPDATA%\Stoatworks\arena-presets\` on Windows), is what lets it replace a
+  file it wrote and nobody edited, keep one the operator edited, and keep one the
+  operator deleted gone. Deleting the whole `SW Pilot` folder brings them all
+  back. `STOATWORKS_ARENA_PRESETS=off` stops it, with one line in the log.
+- `keep: ["Opacity", "Progress", "Mix"]`: no preset stores them. Progress is the
+  operator's scrub in Manual and the offset in every Sync mode.
+- FFGL only: the installer is in `pilot_core`, which the OpenFX build doesn't link.
+
+To change a preset: edit `presets/arena.json`, run `arena_presets.py build .`,
+rebuild (the configure step re-runs by itself), and run `tools/verify.sh`, whose
+"Arena presets" step fails if the committed XML isn't what `arena.json` builds to
+(it skips, saying so, on a machine without the backend checkout). Then reinstall,
+restart Arena and run the kit's `arena_presets.py check` against it.
 
 ## Notes
 

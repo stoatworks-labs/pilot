@@ -806,8 +806,9 @@ const demo = mountDemo({
 
   sources: ['scene', 'bars', 'grid', 'spot', 'ramp', 'alpha'],
 
-  // The plugin ships no factory presets, so these are the page's own —
-  // expressed entirely in the plugin's parameters and reachable with the sliders.
+  // The page's own presets, not the plugin's: its Arena presets live in
+  // presets/arena.json and are Resolume's. These are expressed entirely in the
+  // plugin's parameters and reachable with the sliders.
   presets: {
     'Watch it load (Clip time, ×4)': { sync: 1, baud: 1.0, progress: 0 },
     'A real ZX 48 load (37 s)': { sync: 1, progress: 0 },

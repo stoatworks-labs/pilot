@@ -9,14 +9,18 @@
 	after four plugins shipped checks that passed at one raster and failed at
 	another:
 
-	  * **Most checks open no GL context at all.** Nine of the twelve run
-	    against `source/Spectrum.cpp` and `source/Loader.cpp` directly, before
-	    any GL call, so they cannot depend on a rasteriser or on a raster. They
-	    are integer arithmetic and they are compared bitwise.
-	  * **The two that must rasterise run at two rasters on purpose**, one of
-	    them small enough to resemble a CI runner. A thresholded position
-	    measurement quantises to whole cells, and a check that only ever runs
-	    at 1920x1080 cannot tell you that.
+	  * **Most checks open no GL context at all.** Eleven of the seventeen
+	    make no GL call: most run against `source/Spectrum.cpp` and
+	    `source/Loader.cpp` directly, and `--message`, `--names` and `--diag`
+	    construct the plugin without ever initialising it, so none of them can
+	    depend on a rasteriser or on a raster. The model checks are integer
+	    arithmetic and they are compared bitwise.
+	  * **The two picture checks, `--reveal` and `--pixels`, run at two
+	    rasters on purpose**, one of them small enough to resemble a CI runner.
+	    A thresholded position measurement quantises to whole cells, and a
+	    check that only ever runs at 1920x1080 cannot tell you that.
+	    `--glstate` and `--alpha` rasterise too, but they check what a host
+	    hands over and gets back, not where anything lands.
 	  * **Every probe is validated, not assumed.** `--reveal` inverts the
 	    shader's own mapping for each probe it places and fails if the probe
 	    does not land on the Spectrum pixel it was aimed at -- and proves that
@@ -49,6 +53,12 @@
 		ffmpeg -i in.mov -f rawvideo -pix_fmt rgba - \
 		  | pttest --pipe --size 1920x1080 --fps 30 [--script cues.txt] \
 		  | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -i - out.mov
+
+	`--pipe --repeat N` draws every frame N times at the same time, as Resolume
+	does (the preview, the output, the thumbnails). verify.sh compares two takes
+	drawn once a frame with the same takes drawn three times, byte for byte.
+	`--diag` must be the first thing in its process to construct the plugin or
+	touch the log, so it runs on its own.
 */
 
 #include "Pilot.h"

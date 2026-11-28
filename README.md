@@ -1,8 +1,9 @@
 # pilot
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. **It has never been loaded
-> into Resolume on macOS** (see [Status](#status) for Windows), and **the OpenFX
+> (Anthropic), directed and reviewed by a human author. **On macOS it has been in
+> Resolume only through Arena's REST API**, which listed and recalled its presets
+> (see [Status](#status), which also covers Windows), and **the OpenFX
 > build has only been in one real OpenFX host**, DaVinci Resolve Studio 21.1 on
 > macOS, as a Fusion tool and as an Edit-page transition (see
 > [OpenFX](#openfx--resolve-vegas-nuke-natron)). Everything else below is
@@ -123,6 +124,35 @@ bundled demo media.*
 - **Output**: Mix, and Background: what an address that hasn't arrived yet
   shows. Paper is what a real machine shows; Clip turns the whole thing into a
   colour-and-quantise transition over the live picture.
+
+## Presets in Resolume's own menu
+
+Pilot puts six presets in **Resolume's own preset menu** for the effect, the
+dropdown at the top of its panel:
+
+- **48K ROM Load**: a ZX Spectrum 48K load at the machine's own speed, about 37
+  seconds of data.
+- **Watch It Load**: the same load at four times the speed, about 10 seconds.
+- **R Tape Loading Error**: four times the speed from a bad tape, so blocks fail
+  and the loader says so.
+- **Turbo on the Bar**: a Commodore 64 turbo loader on black, one load per bar.
+- **Amstrad over the Clip**: an Amstrad load drawn over your clip, with no border.
+- **128K Dark Screen**: a ZX Spectrum 128 with white ink on black paper, bright.
+
+There's nothing to install. The first time Arena or Avenue loads the plugin, it
+writes them into
+
+```
+~/Documents/Resolume Arena/Presets/Video Effects/SW Pilot/
+```
+
+before Resolume reads that folder, so they're there on the first launch. They're
+ordinary Resolume presets. Pilot only replaces a file it wrote and you haven't
+changed since: edit one and yours stays, delete one and it stays deleted (delete
+the whole `SW Pilot` folder to have them all back). Set the environment variable
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything. The presets leave
+Progress (your scrub, and the offset in every Sync mode), Mix and Arena's own
+Opacity alone. They're Resolume's only: the OpenFX build has none.
 
 ## OpenFX — Resolve, Vegas, Nuke, Natron
 
@@ -250,13 +280,17 @@ a frame in any host; and 16-bit images have never been fed to it.
 
 ## Status
 
-**v0.2.0, which adds the OpenFX build, and still early days.** (v0.1.0, the
-Resolume build alone, was built 2026-09-22 and released 2026-09-23.)
+**v0.2.1, and still early days.** It hands back Resolume's drawing state, no
+longer starts a shell when Resolume loads it, and puts six presets in
+Resolume's own menu. (v0.2.0 added the OpenFX build; v0.1.0, the Resolume build
+alone, was built 2026-09-22 and released 2026-09-23.)
 
 User guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md), also at
 https://stoatworks-labs.com/software/pilot/guide/
 
-It has never been loaded into Resolume on macOS. On Windows it has been: a CI
+On macOS, v0.2.1 has been in Resolume Arena 7.29 on an M4 Max, as a local build,
+driven only through Arena's REST API: all six presets are listed and recall
+exactly, drawn there on a still test card. WINDOWS_PENDING On Windows, a CI
 build of the v0.1.0 source went through the fleet's Arena gate on 2026-09-23
 (Resolume Arena 7.27.1 on win-lab, Mesa llvmpipe, no GPU) and passed 9 of 9
 checks. It loads from Extra Effects, registers as `SW Pilot` / `PT01` / effect,
@@ -267,11 +301,11 @@ Baud, Message On) were inconclusive: the border stripes move every frame, so the
 picture's own noise floor (about 40 levels) hides smaller changes. None read as
 dead. It says nothing about speed or a real GPU.
 
-Everything here is verified through the offline harness, which drives the real
-plugin class headlessly. So how the parameters *look* (whether four groups
+Everything else here is verified through the offline harness, which drives the
+real plugin class headlessly. So how the parameters *look* (whether four groups
 read sensibly in the inspector, whether the Ink and Paper dropdowns show as
-colours, whether Arena's premultiplied textures behave) is untested on macOS, and
-that's precisely the thing the harness can't tell you.
+colours) is unrecorded on macOS, and that's precisely the thing the harness can't
+tell you.
 
 What's measured, on one M4 Max: the address order agrees with its independent
 derivation for all 6144 addresses, bitwise; the rendered frame matches the order
@@ -279,18 +313,26 @@ table for all 49,152 pixels at 1920×1080 **and** at 640×480, at six points in 
 load, with zero disagreements; no attribute byte can be revealed before 6144; the
 border advances by exactly 16 half-cycles per byte on every machine; the failure
 rate matches 1/r within four standard errors over 20,000 draws at five rates; and
-all 14 controls move the picture. Render cost is 0.09 ms/frame at 720p, 0.21 at
+all 14 controls move the picture. What a host does is checked too: a take drawn
+three times a frame, as Resolume draws an instant, is byte-identical to the same
+take drawn once; 21 items of a deliberately odd host GL state are as the host left
+them after loading and after two frames, and the frame drawn under that state is
+the frame a clean one gets; over a clip with alpha the output is opaque at Mix 1
+and the clip itself, alpha and all, at Mix 0; and the constructor takes about
+20 µs and touches no disk. Render cost is 0.09 ms/frame at 720p, 0.21 at
 1080p and 0.36 at 4K, about 2% of a 60 fps frame at 4K, because the two
 expensive passes run at 256×192 and 32×24 whatever the composition is (macOS
 figures only).
 
 CI (`ci.yml`) has run on GitHub's macOS runner, which has no GPU, so the harness
-fell back to Apple's software renderer: the ten model checks, the four rasterising
-checks (`--reveal`, `--pixels`, `--cpu`, `--transition`) and the control sweep at
-320×180 all passed on that second rasteriser. The Windows x64 DLL is compiled with MSVC by
+fell back to Apple's software renderer: ten of the eleven model checks (all but
+`--diag`), the four rasterising checks (`--reveal`, `--pixels`, `--cpu`,
+`--transition`) and the control sweep at 320×180 all passed on that second
+rasteriser. CI doesn't run v0.2.1's `--diag`, `--glstate`, `--alpha` or
+repeat-draw checks; `tools/verify.sh` does. The Windows x64 DLL is compiled with MSVC by
 `release.yml` on GitHub.
 
-Not done yet: no factory presets, the universal build has
+Not done yet: the universal build has
 never run on an Intel Mac, and the OpenFX build has been in one real OpenFX host
 only, DaVinci Resolve 21.1 on macOS, with its Windows and Linux builds in none
 (see [above](#openfx--resolve-vegas-nuke-natron)). The
@@ -321,11 +363,13 @@ root-owned folder). `-DBUILD_OFX=OFF` leaves it out; `-DPILOT_BUILD_FFGL=OFF`
 builds it alone, with no submodule, no GLEW and no GL, which is how the Linux
 build is made.
 
-The harness renders the real plugin class headlessly. Ten of its fourteen check
-groups don't open a GL context at all. They run against the model in
+The harness renders the real plugin class headlessly. Eleven of its seventeen
+check groups don't open a GL context at all. Most run against the model in
 `source/Spectrum.cpp` and `source/Loader.cpp`, so what they check can't be a
-property of a rasteriser or of a raster, and the four that do rasterise each run
-at two output sizes or more, on purpose:
+property of a rasteriser or of a raster, and the four picture checks that do
+rasterise (`--reveal`, `--pixels`, `--cpu`, `--transition`) each run at two
+output sizes or more, on purpose. `--glstate` and `--alpha` rasterise too, to
+check what a host hands over and gets back:
 
     ./build/pttest --out /tmp/f.png              # the test card, mid-load
     ./build/pttest --agree                       # the two address derivations, bitwise
@@ -333,14 +377,18 @@ at two output sizes or more, on purpose:
     ./build/pttest --attributes                  # no colour before 6144 bytes
     ./build/pttest --border                      # the stripe period, at two rasters
     ./build/pttest --error                       # blocks before a failure, against 1/r
+    ./build/pttest --names                       # nothing truncated or merged by name in Arena
+    ./build/pttest --diag                        # the constructor: microseconds, no disk (run it alone)
     ./build/pttest --negative                    # break the model; every check must fail
     ./build/pttest --reveal --pixels             # through the real shader, two rasters
+    ./build/pttest --glstate --alpha             # the host's GL state handed back; clips with alpha
     ./build/pttest --bench                       # 720p through 4K
     ./build/pttest --cpu                         # the OpenFX renderer against the GPU, pixel by pixel
     ./build/pttest --transition                  # the OpenFX transition against the GPU's own frames
     ./build/pttest --cpu-bench                   # what the OpenFX renderer costs
     ./build/pttest --pipe --via-cpu ...          # --pipe, through the OpenFX renderer
     ./build/pttest --pipe --size 1920x1080 --fps 30 --script cues.txt   # raw RGBA in, out: for filming
+    ./build/pttest --pipe ... --repeat 3         # each frame drawn three times, as Resolume does
     python3 tools/sweep.py                       # no control is silently dead
     tools/verify.sh                              # all of it, from a fresh universal build
 

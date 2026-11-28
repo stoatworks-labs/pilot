@@ -16,16 +16,19 @@ know it at once.
 
 *Rendered by the plugin's own offline harness rather than captured from Resolume.*
 
-> **Before you rely on this:** it's at **v0.2.0**, which adds the OpenFX build
-> for Resolve, Vegas, Nuke and Natron, and still early days. An offline harness
+> **Before you rely on this:** it's at **v0.2.1**, and still early days. v0.2.0
+> added the OpenFX build for Resolve, Vegas, Nuke and Natron; v0.2.1 adds six
+> presets to Resolume's own preset menu. An offline harness
 > driving the real plugin class proves the address order agrees with an
 > independent derivation for all 6144 addresses, bitwise, and that the rendered
 > frame matches it for all 49,152 screen pixels at 1920×1080 and 640×480, at six
 > points in the load, with zero disagreements; all 14 controls are confirmed to
 > change the picture.
 >
-> It has **never been loaded into Resolume on macOS**, so how the controls *look*
-> in the inspector is untested. On Windows, a build of v0.1.0 loads, registers and
+> On macOS it has been in **Resolume Arena 7.29 only through Arena's remote
+> control (REST) API**: all six presets are listed and recall exactly. Nobody has
+> looked at the controls in the inspector, so how they *look* is untested.
+> WINDOWS_PENDING On Windows, a build of v0.1.0 loads, registers and
 > renders in Resolume Arena 7.27.1, with every control matching what the plugin
 > declares. That was on software rendering, so it says nothing about a GPU.
 >
@@ -249,6 +252,40 @@ full Mix the output is opaque.
 
 ---
 
+## Presets
+
+Six presets sit in **Resolume's own preset menu** for the effect, the dropdown at
+the top of its panel:
+
+- **48K ROM Load** — a ZX Spectrum 48K load at the machine's own speed: about 37
+  seconds of data.
+- **Watch It Load** — the same load at four times the speed, about 10 seconds.
+- **R Tape Loading Error** — four times the speed from a bad tape, so blocks fail
+  and the loader says so.
+- **Turbo on the Bar** — a Commodore 64 turbo loader on black, one load per bar.
+- **Amstrad over the Clip** — an Amstrad load drawn over your clip, with no
+  border.
+- **128K Dark Screen** — a ZX Spectrum 128 with white ink on black paper, bright.
+
+None of them is on Manual. Five use Clip time, so the load runs by itself and
+loops; Turbo on the Bar follows Resolume's tempo.
+
+There's nothing to install. Pilot writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Pilot/` the first time Arena or
+Avenue loads it, before Resolume reads that folder, so they're there on the first
+launch.
+
+They're ordinary Resolume presets. Pilot only ever replaces one it wrote and you
+haven't touched: edit one and your version stays, delete one and it stays gone.
+Delete the whole `SW Pilot` folder to get them all back. To stop Pilot writing
+anything there, set the environment variable `STOATWORKS_ARENA_PRESETS=off`.
+
+The presets leave **Progress** (your scrub, and the offset in every Sync mode),
+**Mix** and Resolume's own **Opacity** alone. They're Resolume's only: the OpenFX
+build has none.
+
+---
+
 ## How it works
 
 The Spectrum's screen is 6144 bytes of picture followed by 768 bytes of colour,
@@ -293,9 +330,9 @@ The OpenFX build renders on the CPU and costs more: about 5 ms a frame at
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS.** Whether the four groups read sensibly
-  in the inspector, whether Ink and Paper show as colour lists, and how Arena's
-  own textures behave are all untested.
+- **In Resolume on macOS only through its remote control API.** Whether the four
+  groups read sensibly in the inspector and whether Ink and Paper show as colour
+  lists are untested.
 - **Baud doesn't drive the reveal in Manual.** Use Clip time if you want the
   tape to take as long as a real one.
 - **The four machines are four looks.** Only the ZX 48 models a real routine,
@@ -309,7 +346,6 @@ The OpenFX build renders on the CPU and costs more: about 5 ms a frame at
 - **Bar is always four beats.**
 - **At the end of an error hold the picture jumps**, for one frame, to the
   retry's progress. A real machine drew the retry over the old picture.
-- **No factory presets.**
 - **The OpenFX build has been in one real host only**: DaVinci Resolve Studio
   21.1 on macOS, as a Fusion tool and as a transition on the Edit page. It has
   never been in Vegas, Nuke or Natron, nor tried as an effect on Resolve's Edit
@@ -409,6 +445,10 @@ actual message in the log:
 macOS    ~/Library/Logs/pilot/pilot.YYYY-MM-DD.log
 Windows  %LOCALAPPDATA%\pilot\logs\pilot.YYYY-MM-DD.log
 ```
+
+The log starts when Resolume first sets Pilot up on a layer (or when Pilot writes
+its presets), not when Resolume merely finds it at startup. No log at all means
+Resolume never got as far as setting it up.
 
 ---
 

@@ -26,9 +26,12 @@ bool PassBuffer::Ensure( GLsizei requestedWidth, GLsizei requestedHeight, GLint 
 	if( !InitialiseColourOnly( requestedWidth, requestedHeight, format ) )
 		return false;
 
-	//A freshly allocated framebuffer's contents are undefined, and the phosphor
-	//pass reads its own previous output. Undefined there is not a subtle
-	//artefact: it is whatever texture memory the driver handed back.
+	//A freshly allocated framebuffer's contents are undefined: whatever texture
+	//memory the driver handed back. Pilot's passes cover their whole buffer
+	//every frame and none reads its own previous output, so nothing should ever
+	//show it; cleared anyway, so a pass that stopped covering its buffer would
+	//show transparent black rather than somebody else's pixels. The clear colour
+	//set here is the host's, and HostGLState (Pilot.cpp) puts it back.
 	GLint previousFBO = 0;
 	GLint previousViewport[ 4 ] = { 0, 0, 0, 0 };
 	glGetIntegerv( GL_FRAMEBUFFER_BINDING, &previousFBO );
