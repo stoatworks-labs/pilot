@@ -35,16 +35,16 @@ the end makes the pattern it makes, and nobody chose it.
 
 ## Download
 
-**[v0.2.0](https://github.com/stoatworks-labs/pilot/releases/tag/v0.2.0)** — prebuilt for macOS, Windows and Linux. Pick your platform:
+**[v0.2.1](https://github.com/stoatworks-labs/pilot/releases/tag/v0.2.1)** — prebuilt for macOS, Windows and Linux. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`pilot-0.2.0-macos-universal.dmg`](https://github.com/stoatworks-labs/pilot/releases/download/v0.2.0/pilot-0.2.0-macos-universal.dmg) | 232 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`pilot-macos-universal.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-macos-universal.zip) | 190 KB |
-| Universal (Apple Silicon + Intel) · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`pilot-ofx-macos-universal.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-ofx-macos-universal.zip) | 265 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`pilot-0.2.1-macos-universal.dmg`](https://github.com/stoatworks-labs/pilot/releases/download/v0.2.1/pilot-0.2.1-macos-universal.dmg) | 273 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`pilot-macos-universal.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-macos-universal.zip) | 225 KB |
+| Universal (Apple Silicon + Intel) · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`pilot-ofx-macos-universal.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-ofx-macos-universal.zip) | 256 KB |
 
 </details>
 
@@ -53,8 +53,8 @@ the end makes the pattern it makes, and nobody chose it.
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`pilot-0.2.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/pilot/releases/download/v0.2.0/pilot-0.2.0-windows-x86_64-setup.exe) | 221 KB |
-| x64 · .zip archive | [`pilot-windows-x86_64.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-windows-x86_64.zip) | 111 KB |
+| x64 · .exe installer | [`pilot-0.2.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/pilot/releases/download/v0.2.1/pilot-0.2.1-windows-x86_64-setup.exe) | 265 KB |
+| x64 · .zip archive | [`pilot-windows-x86_64.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-windows-x86_64.zip) | 136 KB |
 | x64 · .zip archive (OpenFX — Resolve, Vegas, Nuke) | [`pilot-ofx-windows-x86_64.zip`](https://github.com/stoatworks-labs/pilot/releases/latest/download/pilot-ofx-windows-x86_64.zip) | 75 KB |
 
 </details>
