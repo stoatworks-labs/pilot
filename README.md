@@ -290,7 +290,7 @@ https://stoatworks-labs.com/software/pilot/guide/
 
 On macOS, v0.2.1 has been in Resolume Arena 7.29 on an M4 Max, as a local build,
 driven only through Arena's REST API: all six presets are listed and recall
-exactly, drawn there on a still test card. WINDOWS_PENDING On Windows, a CI
+exactly, drawn there on a still test card. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 13 controls change the picture (1 once the control it depends on is set), and all 6 presets are listed and recall exactly. Type and Baud were inconclusive there: with the picture moving on its own at the gate's 320x240, it couldn't tell their change from the motion. On Windows, a CI
 build of the v0.1.0 source went through the fleet's Arena gate on 2026-09-23
 (Resolume Arena 7.27.1 on win-lab, Mesa llvmpipe, no GPU) and passed 9 of 9
 checks. It loads from Extra Effects, registers as `SW Pilot` / `PT01` / effect,

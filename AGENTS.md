@@ -512,7 +512,7 @@ Two things the table does not contain, and the absence is deliberate:
 
 - **In Resolume on macOS only through Arena's REST API**, which listed and
   recalled the presets on a still test card; nobody has looked at the inspector
-  or at moving footage there. WINDOWS_PENDING On Windows, a CI build of v0.1.0 passed Resolume Arena 7.27.1's gate on llvmpipe on 2026-09-23, 9 of 9 (see README Status). How the parameters *present* — four groups in the inspector, two eight-entry colour
+  or at moving footage there. In Resolume Arena 7.27.1 on software rendering, v0.2.1 passes the fleet's Arena gate: it loads, draws and stays up, 13 controls change the picture (1 once the control it depends on is set), and all 6 presets are listed and recall exactly. Type and Baud were inconclusive there: with the picture moving on its own at the gate's 320x240, it couldn't tell their change from the motion. On Windows, a CI build of v0.1.0 passed Resolume Arena 7.27.1's gate on llvmpipe on 2026-09-23, 9 of 9 (see README Status). How the parameters *present* — four groups in the inspector, two eight-entry colour
   dropdowns, Arena's premultiplied textures, its real texture sizes — is exactly
   what the offline harness cannot tell you, because it supplies its own textures.
 - **The universal build has never run on Intel**, only been `lipo`-verified.
